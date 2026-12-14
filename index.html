@@ -188,6 +188,16 @@
         <span class="hint" id="draw-info"></span>
       </div>
       <p class="hint" id="draw-hint">「抽選する」を押すと組み合わせを作ります。選手を2人タップすると入れ替えできます（休憩者との交換も可）。よければ「この組み合わせで確定」を押してください。</p>
+      <label style="display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; margin-top:8px;">
+        組み分けの優先順位
+        <select id="draw-mode-select" onchange="onDrawModeChange()" style="flex:1; min-width:0; padding:11px; font-size:16px; border:1px solid var(--border); border-radius:10px; background:#fff;">
+          <option value="balanced">今まで通り</option>
+          <option value="mixed">男女ミックス優先</option>
+          <option value="sameGender">男女別優先</option>
+          <option value="closeLevel">レベルが近い人優先</option>
+        </select>
+      </label>
+      <p class="hint" id="draw-mode-hint" style="margin:4px 0 0;"></p>
       <label style="display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; cursor:pointer; margin-top:8px;">
         <input type="checkbox" id="show-level-toggle" checked onchange="onShowLevelChange()" style="width:20px; height:20px;">
         レベルを表示
@@ -379,16 +389,26 @@ function computeStats(history){
 
 // 組み合わせのコスト（小さいほど良い）
 // arrangement: {courts:[[[player,player],[player,player]],...], rest:[player,...]}
+// 組み分けモードごとに重みを変える。どのモードでもペア合計差・重複回避・休憩均等化は考慮する。
+const DRAW_MODE_WEIGHTS = {
+  // 今まで通り：①ペア合計差を最重視 ②男女ミックスと同レベル同士は同順位
+  balanced:   { nonMixed: 20,  mixed: 0,   pairLevelDiff: 5 },
+  // 男女ミックス優先：同性ペアへのペナルティを今まで通りの15倍に
+  mixed:      { nonMixed: 300, mixed: 0,   pairLevelDiff: 5 },
+  // 男女別優先：男女ペアへのペナルティを付ける（同性ペア優先）
+  sameGender: { nonMixed: 0,   mixed: 300, pairLevelDiff: 5 },
+  // レベルが近い人優先：ペア内レベル差のペナルティを今まで通りの12倍に
+  closeLevel: { nonMixed: 20,  mixed: 0,   pairLevelDiff: 60 }
+};
 const W = {
-  sumDiffSq: 50,     // ① 対戦ペア合計レベル差（最重視）
-  nonMixed: 20,      // ② 男女ミックスでないペア（同レベルと同順位）
-  pairLevelDiff: 5,  // ② ペア内レベル差（男女ミックスと同順位。レベル差4で非ミックスと同程度）
+  sumDiffSq: 50,     // 対戦ペア合計レベル差
   pairRepeat: 600,   // 同じペアの再結成
   oppRepeat: 150,    // 同じ相手との再戦（1組あたり）
-  restFair: 60,      // 休憩の公平さ
-  restConsecutive: 400 // 連続休憩
+  restFair: 100,     // 休憩の公平さ（モードの強い優先でも休憩が偏りすぎないよう調整）
+  restConsecutive: 600 // 連続休憩
 };
-function arrangementCost(arr, stats, hasBothGenders){
+function arrangementCost(arr, stats, hasBothGenders, mode){
+  const MW = DRAW_MODE_WEIGHTS[mode] || DRAW_MODE_WEIGHTS.balanced;
   let cost = 0;
   for (const court of arr.courts){
     const [pairA, pairB] = court;
@@ -397,8 +417,11 @@ function arrangementCost(arr, stats, hasBothGenders){
     const diff = sumA - sumB;
     cost += diff * diff * W.sumDiffSq;
     for (const pair of court){
-      if (hasBothGenders && pair[0].gender === pair[1].gender) cost += W.nonMixed;
-      cost += Math.abs(pair[0].level - pair[1].level) * W.pairLevelDiff;
+      if (hasBothGenders){
+        if (pair[0].gender === pair[1].gender) cost += MW.nonMixed;
+        else cost += MW.mixed;
+      }
+      cost += Math.abs(pair[0].level - pair[1].level) * MW.pairLevelDiff;
       cost += (stats.pairCount[pairKey(pair[0].id, pair[1].id)] || 0) * W.pairRepeat;
     }
     for (const a of pairA) for (const b of pairB){
@@ -417,7 +440,7 @@ function arrangementCost(arr, stats, hasBothGenders){
 // 1ラウンド分の組み分けを抽選する
 // players: 当日参加者 [{id,name,gender,level}], courtsWanted: コート数, history: 確定履歴
 // 戻り値: {courts:[[[p,p],[p,p]],...], rest:[p,...]} または null（4人未満）
-function drawRound(players, courtsWanted, history, rng){
+function drawRound(players, courtsWanted, history, rng, mode){
   rng = rng || Math.random;
   const n = players.length;
   if (n < 4) return null;
@@ -447,14 +470,14 @@ function drawRound(players, courtsWanted, history, rng){
     })).sort((a, b) => a.s - b.s).map(x => x.p);
     const slots = shuffle(scored.slice(0, courts * 4), rng)
       .concat(shuffle(scored.slice(courts * 4), rng));
-    let cur = arrangementCost(toArrangement(slots), stats, hasBothGenders);
+    let cur = arrangementCost(toArrangement(slots), stats, hasBothGenders, mode);
     // 局所改善：ランダムな2人交換（休憩者との交換含む）でコストが下がれば採用
     for (let step = 0; step < steps; step++){
       const i = Math.floor(rng() * n);
       const j = Math.floor(rng() * n);
       if (i === j) continue;
       [slots[i], slots[j]] = [slots[j], slots[i]];
-      const c = arrangementCost(toArrangement(slots), stats, hasBothGenders);
+      const c = arrangementCost(toArrangement(slots), stats, hasBothGenders, mode);
       if (c < cur){ cur = c; }
       else { [slots[i], slots[j]] = [slots[j], slots[i]]; }
     }
@@ -475,6 +498,7 @@ let state = {
   draft: null,         // {courts:[[[id,id],[id,id]]], rest:[id]} 未確定の組み合わせ
   draftConfirmed: false,
   showLevel: true,     // 組み分けタブでレベル（個人・ペア合計・合計差）を表示するか
+  drawMode: 'balanced', // 組み分けの優先順位モード（balanced/mixed/sameGender/closeLevel）
   removedNames: {}     // 編集で削除した参加者の氏名（履歴表示用。id -> 氏名）
 };
 let currentTab = 'members';
@@ -797,7 +821,8 @@ function confirmReset(){
     'リセットする', () => {
       state = { roster: [], checked: {}, courts: state.courts,
                 history: [], draft: null, draftConfirmed: false,
-                showLevel: state.showLevel, removedNames: {} };
+                showLevel: state.showLevel, drawMode: state.drawMode,
+                removedNames: {} };
       selectedChip = null;
       editMode = false;
       editDraft = null;
@@ -816,7 +841,7 @@ function doDraw(){
     showTab('members');
     return;
   }
-  const result = drawRound(parts, state.courts, state.history, Math.random);
+  const result = drawRound(parts, state.courts, state.history, Math.random, state.drawMode);
   state.draft = {
     courts: result.courts.map(court => court.map(pair => pair.map(p => p.id))),
     rest: result.rest.map(p => p.id)
@@ -843,8 +868,23 @@ function onShowLevelChange(){
   save();
   renderDraw();
 }
+const DRAW_MODE_HINTS = {
+  balanced: 'ペア合計レベルを揃えることを最優先し、男女ミックスと同レベル同士を同順位で考慮します。',
+  mixed: '男女ペアになることを強く優先します（ペア合計・重複回避・休憩の均等も考慮します）。',
+  sameGender: '同性ペアになることを強く優先します（ペア合計・重複回避・休憩の均等も考慮します）。',
+  closeLevel: 'ペア内のレベルが近い組み合わせを強く優先します（ペア合計・重複回避・休憩の均等も考慮します）。'
+};
+function onDrawModeChange(){
+  state.drawMode = document.getElementById('draw-mode-select').value;
+  save();
+  renderDraw();
+}
 function renderDraw(){
   document.getElementById('show-level-toggle').checked = state.showLevel !== false;
+  if (!DRAW_MODE_HINTS[state.drawMode]) state.drawMode = 'balanced';
+  document.getElementById('draw-mode-select').value = state.drawMode;
+  document.getElementById('draw-mode-hint').textContent =
+    DRAW_MODE_HINTS[state.drawMode] + '切り替えは次回の抽選・引き直しから反映されます。';
   const area = document.getElementById('draw-area');
   const empty = document.getElementById('draw-empty');
   const roundNo = state.history.length + 1;
