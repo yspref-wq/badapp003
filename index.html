@@ -133,8 +133,8 @@
     <div class="card" id="members-card">
       <h2>当日の参加者にチェック</h2>
       <div class="row">
-        <button class="btn small" onclick="checkAll(true)">全員チェック</button>
-        <button class="btn small" onclick="checkAll(false)">全て外す</button>
+        <button class="btn small" id="check-all-btn" onclick="checkAll(true)">全員チェック</button>
+        <button class="btn small" id="uncheck-all-btn" onclick="checkAll(false)">全て外す</button>
         <span class="grow"></span>
         <label style="font-size:14px; font-weight:600;">コート数
           <input type="number" id="courts-input" min="1" max="20" value="2" onchange="onCourtsChange()">
@@ -551,6 +551,11 @@ function renderMembers(){
     : '';
   empty.classList.toggle('hidden', state.roster.length > 0);
   const visible = state.roster.filter(p => matchesSearch(p, memberSearch));
+  const searching = !!normalizeKana(memberSearch);
+  document.getElementById('check-all-btn').textContent =
+    searching ? '表示中を全員チェック' : '全員チェック';
+  document.getElementById('uncheck-all-btn').textContent =
+    searching ? '表示中を全て外す' : '全て外す';
   document.getElementById('search-info').textContent =
     memberSearch && state.roster.length
       ? '検索結果：' + visible.length + '人（チェック状態は保持されます）' : '';
@@ -592,8 +597,12 @@ function toggleCheck(id, on){
   save(); renderMembers(); renderActionBar();
 }
 function checkAll(on){
-  state.checked = {};
-  if (on) state.roster.forEach(p => { state.checked[p.id] = true; });
+  // 検索で絞り込んで表示中の人だけを対象にする（非表示の人のチェック状態は変えない）
+  state.roster
+    .filter(p => matchesSearch(p, memberSearch))
+    .forEach(p => {
+      if (on) state.checked[p.id] = true; else delete state.checked[p.id];
+    });
   save(); renderMembers(); renderActionBar();
 }
 function onCourtsChange(){
