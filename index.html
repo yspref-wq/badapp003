@@ -157,7 +157,7 @@
       <p class="hint" id="draw-hint">「抽選する」を押すと組み合わせを作ります。選手を2人タップすると入れ替えできます（休憩者との交換も可）。よければ「この組み合わせで確定」を押してください。</p>
       <label style="display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; cursor:pointer; margin-top:8px;">
         <input type="checkbox" id="show-level-toggle" checked onchange="onShowLevelChange()" style="width:20px; height:20px;">
-        個人のレベルを表示
+        レベルを表示
       </label>
     </div>
     <div id="draw-area"></div>
@@ -392,7 +392,7 @@ let state = {
   history: [],         // [{courts:[[[id,id],[id,id]]], rest:[id]}]
   draft: null,         // {courts:[[[id,id],[id,id]]], rest:[id]} 未確定の組み合わせ
   draftConfirmed: false,
-  showLevel: true      // 組み分けタブで個人のレベルを表示するか
+  showLevel: true      // 組み分けタブでレベル（個人・ペア合計・合計差）を表示するか
 };
 let currentTab = 'members';
 let selectedChip = null; // {kind:'court'|'rest', court, pair, slot} または {kind:'rest', index}
@@ -621,10 +621,14 @@ function renderDraw(){
     const pairHTML = (pair, pi) =>
       '<div class="pair">' +
         pair.map((id, si) => chipHTML(id, { kind:'court', court:ci, pair:pi, slot:si })).join('') +
-        '<div class="sum">合計 <b>' + sums[pi] + '</b></div></div>';
+        (state.showLevel ? '<div class="sum">合計 <b>' + sums[pi] + '</b></div>' : '') +
+        '</div>';
     html += '<div class="court-card"><div class="court-head">' +
       '<span class="court-name">コート' + (ci + 1) + '</span>' +
-      '<span class="diff">合計レベル差 ' + Math.abs(sums[0] - sums[1]) + '</span></div>' +
+      (state.showLevel
+        ? '<span class="diff">合計レベル差 ' + Math.abs(sums[0] - sums[1]) + '</span>'
+        : '') +
+      '</div>' +
       '<div class="vs-row">' + pairHTML(court[0], 0) +
       '<div class="vs">VS</div>' + pairHTML(court[1], 1) + '</div></div>';
   });
