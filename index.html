@@ -101,10 +101,21 @@
   .modal p{font-size:14px; line-height:1.7; color:#33414f;}
   .modal .row{margin-top:16px; justify-content:flex-end;}
   .hidden{display:none !important;}
+  button.btn:disabled{opacity:.5;}
+  .player-list.editing{grid-template-columns:1fr;}
+  .edit-item{display:flex; gap:8px; align-items:flex-end; padding:11px 12px;
+             border:1px solid var(--warn); border-radius:10px; background:#fffdf7;}
+  .edit-fields{flex:1; min-width:0; display:grid;
+               grid-template-columns:1fr 1fr 80px 80px; gap:8px;}
+  .edit-fields label{font-size:11px; color:var(--muted); font-weight:600;
+                     display:flex; flex-direction:column; gap:4px; min-width:0;}
+  .edit-fields input, .edit-fields select{padding:10px; font-size:16px; min-width:0;
+    border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--ink);}
   @media (max-width:520px){
     .vs-row{grid-template-columns:1fr; }
     .vs{text-align:center; padding:1px 0;}
     nav.tabs{top:55px;}
+    .edit-fields{grid-template-columns:1fr 1fr;}
   }
 </style>
 </head>
@@ -132,6 +143,13 @@
     </div>
     <div class="card" id="members-card">
       <h2>当日の参加者にチェック</h2>
+      <div class="row" style="margin-bottom:10px;">
+        <button class="btn small" id="edit-btn" onclick="startEdit()">✏️ 名簿を編集</button>
+        <button class="btn small" id="export-btn" onclick="exportRosterCSV()">⬇️ CSV出力</button>
+        <button class="btn small primary hidden" id="save-edit-btn" onclick="saveEdit()">💾 編集を保存</button>
+        <button class="btn small hidden" id="cancel-edit-btn" onclick="cancelEdit()">キャンセル</button>
+      </div>
+      <p class="hint hidden" id="edit-hint" style="margin:0 0 10px;">編集中は名簿の全員を表示します。各項目を直して「編集を保存」を押してください。保存するまで名簿には反映されません。</p>
       <div class="row">
         <button class="btn small" id="check-all-btn" onclick="checkAll(true)">全員チェック</button>
         <button class="btn small" id="uncheck-all-btn" onclick="checkAll(false)">全て外す</button>
@@ -148,6 +166,9 @@
       </div>
       <div class="hint" id="search-info" style="margin-top:6px;"></div>
       <div class="player-list" id="player-list"></div>
+      <div class="row hidden" id="add-player-row" style="margin-top:10px;">
+        <button class="btn" onclick="addEditPlayer()">＋ 参加者を追加</button>
+      </div>
       <div class="empty hidden" id="search-empty">検索に一致する参加者がいません。</div>
       <div class="empty" id="members-empty">名簿CSVを読み込むと、ここに参加者一覧が表示されます。</div>
     </div>
@@ -305,6 +326,31 @@ function parseRosterCSV(text){
   return { players, skipped };
 }
 
+// 編集後の名簿を検証する。問題があればエラーメッセージ、なければ null
+function validateRoster(players){
+  for (const p of players){
+    if (!p.name || !String(p.name).trim()) return '氏名が空欄の参加者がいます';
+    if (p.gender !== 'M' && p.gender !== 'F') return '性別が未選択の参加者がいます';
+    if (!Number.isInteger(p.level) || p.level < 1 || p.level > 10)
+      return 'レベルは1〜10の整数で入力してください';
+  }
+  return null;
+}
+
+// 名簿をCSVテキスト（氏名,ふりがな,性別,レベル）にする
+function buildRosterCSV(players){
+  const cell = (v) => {
+    const s = String(v == null ? '' : v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const lines = ['氏名,ふりがな,性別,レベル'];
+  for (const p of players){
+    lines.push([p.name, p.furigana || '', p.gender === 'M' ? '男' : '女', p.level]
+      .map(cell).join(','));
+  }
+  return lines.join('\r\n') + '\r\n';
+}
+
 function pairKey(a, b){ return a < b ? a + '|' + b : b + '|' + a; }
 
 // 履歴（確定ラウンド配列）から集計を作る
@@ -428,9 +474,12 @@ let state = {
   history: [],         // [{courts:[[[id,id],[id,id]]], rest:[id]}]
   draft: null,         // {courts:[[[id,id],[id,id]]], rest:[id]} 未確定の組み合わせ
   draftConfirmed: false,
-  showLevel: true      // 組み分けタブでレベル（個人・ペア合計・合計差）を表示するか
+  showLevel: true,     // 組み分けタブでレベル（個人・ペア合計・合計差）を表示するか
+  removedNames: {}     // 編集で削除した参加者の氏名（履歴表示用。id -> 氏名）
 };
 let currentTab = 'members';
+let editMode = false;  // 名簿編集モード中か
+let editDraft = null;  // 編集中の名簿コピー（保存するまで state.roster には反映しない）
 let memberSearch = ''; // 参加者検索の文字列（表示の絞り込みのみ、保存しない）
 let selectedChip = null; // {kind:'court'|'rest', court, pair, slot} または {kind:'rest', index}
 
@@ -529,7 +578,10 @@ document.getElementById('csv-file').addEventListener('change', async (e) => {
     state.history = [];
     state.draft = null;
     state.draftConfirmed = false;
+    state.removedNames = {};
     selectedChip = null;
+    editMode = false;
+    editDraft = null;
     save(); renderAll();
     toast('名簿' + players.length + '人を読み込みました' +
           (skipped ? '（形式不正' + skipped + '行を除く）' : ''));
@@ -549,18 +601,34 @@ function renderMembers(){
       state.roster.filter(p => p.gender === 'M').length + '・女' +
       state.roster.filter(p => p.gender === 'F').length + '）'
     : '';
-  empty.classList.toggle('hidden', state.roster.length > 0);
+  empty.classList.toggle('hidden', state.roster.length > 0 || editMode);
+  // 編集モードのボタン・入力可否を切り替える
+  document.getElementById('edit-btn').classList.toggle('hidden', editMode);
+  document.getElementById('export-btn').classList.toggle('hidden', editMode);
+  document.getElementById('save-edit-btn').classList.toggle('hidden', !editMode);
+  document.getElementById('cancel-edit-btn').classList.toggle('hidden', !editMode);
+  document.getElementById('edit-hint').classList.toggle('hidden', !editMode);
+  document.getElementById('add-player-row').classList.toggle('hidden', !editMode);
+  document.getElementById('check-all-btn').disabled = editMode;
+  document.getElementById('uncheck-all-btn').disabled = editMode;
+  document.getElementById('member-search').disabled = editMode;
+  list.classList.toggle('editing', editMode);
   const visible = state.roster.filter(p => matchesSearch(p, memberSearch));
   const searching = !!normalizeKana(memberSearch);
   document.getElementById('check-all-btn').textContent =
     searching ? '表示中を全員チェック' : '全員チェック';
   document.getElementById('uncheck-all-btn').textContent =
     searching ? '表示中を全て外す' : '全て外す';
-  document.getElementById('search-info').textContent =
-    memberSearch && state.roster.length
-      ? '検索結果：' + visible.length + '人（チェック状態は保持されます）' : '';
+  document.getElementById('search-info').textContent = editMode
+    ? '編集中：' + (editDraft ? editDraft.length : 0) + '人（全員表示）'
+    : (memberSearch && state.roster.length
+      ? '検索結果：' + visible.length + '人（チェック状態は保持されます）' : '');
   document.getElementById('search-empty').classList.toggle('hidden',
-    !(state.roster.length > 0 && visible.length === 0));
+    editMode || !(state.roster.length > 0 && visible.length === 0));
+  if (editMode){
+    list.innerHTML = (editDraft || []).map(p => editItemHTML(p)).join('') ||
+      '<div class="empty">名簿が空です。「参加者を追加」から登録できます。</div>';
+  } else {
   list.innerHTML = visible.map(p => {
     const checked = !!state.checked[p.id];
     return '<label class="player-item' + (checked ? ' checked' : '') + '">' +
@@ -572,6 +640,7 @@ function renderMembers(){
       genderBadge(p) +
       '<span class="badge level">Lv.' + p.level + '</span></label>';
   }).join('');
+  }
   const parts = participants();
   const usable = Math.min(state.courts, Math.floor(parts.length / 4));
   const restN = parts.length - usable * 4;
@@ -612,14 +681,126 @@ function onCourtsChange(){
   state.courts = v;
   save(); renderMembers();
 }
+/* --- 名簿編集・CSV出力 --- */
+function editItemHTML(p){
+  const levelOptions = Array.from({ length: 10 }, (_, i) => i + 1)
+    .map(n => '<option value="' + n + '"' + (n === p.level ? ' selected' : '') +
+      '>' + n + '</option>').join('');
+  return '<div class="edit-item"><div class="edit-fields">' +
+    '<label>氏名<input type="text" class="edit-name-input" value="' + esc(p.name) +
+      '" oninput="updateEditField(\'' + p.id + '\',\'name\',this.value)"></label>' +
+    '<label>ふりがな<input type="text" value="' + esc(p.furigana || '') +
+      '" oninput="updateEditField(\'' + p.id + '\',\'furigana\',this.value)"></label>' +
+    '<label>性別<select onchange="updateEditField(\'' + p.id + '\',\'gender\',this.value)">' +
+      '<option value="M"' + (p.gender === 'M' ? ' selected' : '') + '>男</option>' +
+      '<option value="F"' + (p.gender === 'F' ? ' selected' : '') + '>女</option>' +
+      '</select></label>' +
+    '<label>レベル<select onchange="updateEditField(\'' + p.id + '\',\'level\',this.value)">' +
+      levelOptions + '</select></label>' +
+    '</div>' +
+    '<button class="btn small danger" onclick="removeEditPlayer(\'' + p.id +
+      '\')">削除</button></div>';
+}
+function startEdit(){
+  editDraft = JSON.parse(JSON.stringify(state.roster));
+  editMode = true;
+  renderMembers();
+}
+function updateEditField(id, field, value){
+  const p = (editDraft || []).find(x => x.id === id);
+  if (!p) return;
+  p[field] = field === 'level' ? parseInt(value, 10) : value;
+  // 入力中は再描画しない（フォーカスを保つ）。保存時にまとめて反映する
+}
+let newPlayerSeq = 0;
+function addEditPlayer(){
+  if (!editMode) return;
+  const id = 'u' + Date.now().toString(36) + (newPlayerSeq++);
+  editDraft.push({ id, name: '', furigana: '', gender: 'M', level: 5 });
+  renderMembers();
+  const inputs = document.querySelectorAll('.edit-name-input');
+  if (inputs.length) inputs[inputs.length - 1].focus();
+}
+function removeEditPlayer(id){
+  const p = (editDraft || []).find(x => x.id === id);
+  if (!p) return;
+  showModal('この参加者を削除しますか？',
+    '「' + (p.name.trim() || '氏名未入力') + '」を名簿から削除します。保存するまでは反映されません。',
+    '削除する', () => {
+      editDraft = editDraft.filter(x => x.id !== id);
+      renderMembers();
+    });
+}
+function saveEdit(){
+  if (!editMode || !editDraft) return;
+  const err = validateRoster(editDraft);
+  if (err){ toast(err); return; }
+  const cleaned = editDraft.map(p => ({
+    id: p.id, name: p.name.trim(), furigana: (p.furigana || '').trim(),
+    gender: p.gender, level: p.level
+  }));
+  const newIds = new Set(cleaned.map(p => p.id));
+  const deletedIds = state.roster.filter(p => !newIds.has(p.id)).map(p => p.id);
+  state.removedNames = state.removedNames || {};
+  for (const id of deletedIds){
+    const p = byId(id);
+    if (p) state.removedNames[id] = p.name; // 履歴の氏名表示を保つ
+    delete state.checked[id];
+  }
+  state.roster = cleaned;
+  // 未確定の組み合わせに削除した人が含まれる場合は組み合わせを破棄する
+  let note = '';
+  if (state.draft && deletedIds.length){
+    const inDraft = state.draft.courts.flat(2).concat(state.draft.rest);
+    if (deletedIds.some(id => inDraft.includes(id))){
+      state.draft = null;
+      state.draftConfirmed = false;
+      selectedChip = null;
+      note = '（未確定の組み合わせは破棄しました）';
+    }
+  }
+  editMode = false;
+  editDraft = null;
+  save(); renderAll();
+  toast('名簿を保存しました' + note);
+}
+function cancelEdit(){
+  if (!editMode) return;
+  const discard = () => {
+    editMode = false;
+    editDraft = null;
+    renderMembers();
+  };
+  if (JSON.stringify(editDraft) !== JSON.stringify(state.roster)){
+    showModal('編集を破棄しますか？',
+      '保存していない変更は失われます。', '破棄する', discard);
+  } else discard();
+}
+function exportRosterCSV(){
+  if (state.roster.length === 0){
+    toast('名簿がありません。CSVを読み込むか、編集で参加者を追加してください');
+    return;
+  }
+  // BOM付きUTF-8でExcelでも文字化けしないようにする
+  const blob = new Blob(['\uFEFF' + buildRosterCSV(state.roster)],
+    { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '名簿.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast('名簿CSVを出力しました（' + state.roster.length + '人）');
+}
 function confirmReset(){
   showModal('当日のデータをリセットしますか？',
     '名簿・参加者チェック・履歴・組み合わせをすべて消します。この操作は元に戻せません。',
     'リセットする', () => {
       state = { roster: [], checked: {}, courts: state.courts,
                 history: [], draft: null, draftConfirmed: false,
-                showLevel: state.showLevel };
+                showLevel: state.showLevel, removedNames: {} };
       selectedChip = null;
+      editMode = false;
+      editDraft = null;
       memberSearch = '';
       document.getElementById('member-search').value = '';
       save(); renderAll();
@@ -744,7 +925,11 @@ function confirmDraft(){
 }
 
 /* --- 履歴・集計 --- */
-function nameOf(id){ const p = byId(id); return p ? p.name : '（不明）'; }
+function nameOf(id){
+  const p = byId(id);
+  if (p) return p.name;
+  return (state.removedNames && state.removedNames[id]) || '（不明）';
+}
 function renderHistory(){
   const statsArea = document.getElementById('stats-area');
   const histArea = document.getElementById('history-area');
