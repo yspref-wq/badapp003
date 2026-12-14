@@ -47,7 +47,12 @@
                border-radius:10px; cursor:pointer; min-height:52px; user-select:none;}
   .player-item.checked{border-color:var(--accent); background:var(--accent-soft);}
   .player-item input[type=checkbox]{width:22px; height:22px; accent-color:var(--accent); flex:none;}
-  .player-item .name{font-weight:600; flex:1; word-break:break-all;}
+  .player-item .name-wrap{flex:1; min-width:0;}
+  .player-item .name{font-weight:600; word-break:break-all;}
+  .player-item .furigana{display:block; font-size:11px; color:var(--muted); word-break:break-all;}
+  .search-row{display:flex; gap:8px; margin-top:12px;}
+  .search-row input[type=search]{flex:1; min-width:0; padding:12px; font-size:16px;
+    border:1px solid var(--border); border-radius:10px; background:#fff;}
   .badge{flex:none; font-size:12px; font-weight:700; padding:3px 8px; border-radius:999px;}
   .badge.male{background:var(--male-soft); color:var(--male);}
   .badge.female{background:var(--female-soft); color:var(--female);}
@@ -118,7 +123,7 @@
   <section id="tab-members">
     <div class="card">
       <h2>名簿CSVを読み込む</h2>
-      <p class="hint">「氏名,性別,レベル」のCSVをアップロードしてください。レベルは1〜10（10が一番強い）、性別は男/女・M/Fなどに対応。Excelで保存したCSV（Shift_JIS）もそのまま読めます。</p>
+      <p class="hint">「氏名,ふりがな,性別,レベル」のCSVをアップロードしてください。レベルは1〜10（10が一番強い）、性別は男/女・M/Fなどに対応。Excelで保存したCSV（Shift_JIS）もそのまま読めます。読み込んだ直後は全員チェックが外れた状態になります。</p>
       <div class="row">
         <label class="file">📂 CSVを選ぶ<input type="file" id="csv-file" accept=".csv,text/csv"></label>
         <button class="btn" onclick="downloadSample()">サンプルCSV</button>
@@ -136,7 +141,14 @@
         </label>
       </div>
       <div class="count-bar" id="count-bar"></div>
+      <div class="search-row">
+        <input type="search" id="member-search" placeholder="🔍 氏名・ふりがなで検索"
+               oninput="onSearchChange()" autocomplete="off">
+        <button class="btn small" onclick="clearSearch()">クリア</button>
+      </div>
+      <div class="hint" id="search-info" style="margin-top:6px;"></div>
       <div class="player-list" id="player-list"></div>
+      <div class="empty hidden" id="search-empty">検索に一致する参加者がいません。</div>
       <div class="empty" id="members-empty">名簿CSVを読み込むと、ここに参加者一覧が表示されます。</div>
     </div>
     <div class="card">
@@ -225,7 +237,22 @@ function normalizeGender(v){
   return null;
 }
 
-// CSVテキストを名簿配列に変換する。戻り値 {players:[{id,name,gender,level}], skipped:件数}
+// 検索用に文字列を正規化する（カタカナ→ひらがな、半角カナ→全角、空白除去、小文字化）
+function normalizeKana(v){
+  return String(v == null ? '' : v).normalize('NFKC').toLowerCase()
+    .replace(/[\u30a1-\u30f6]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[\s\u3000]+/g, '');
+}
+// 氏名・ふりがなの部分一致検索（表記ゆれ正規化あり）
+function matchesSearch(player, query){
+  const q = normalizeKana(query);
+  if (!q) return true;
+  return normalizeKana(player.name).includes(q) ||
+         normalizeKana(player.furigana || '').includes(q);
+}
+
+// CSVテキストを名簿配列に変換する。戻り値 {players:[{id,name,furigana,gender,level}], skipped:件数}
+// 新形式「氏名,ふりがな,性別,レベル」と旧形式「氏名,性別,レベル」の両方に対応
 function parseRosterCSV(text){
   const lines = String(text).replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)
     .filter(l => l.trim() !== '');
@@ -244,27 +271,36 @@ function parseRosterCSV(text){
     cells.push(cur);
     return cells.map(c => c.trim());
   };
-  let nameIdx = 0, genderIdx = 1, levelIdx = 2, start = 0;
+  let nameIdx = 0, furiganaIdx = -1, genderIdx = 1, levelIdx = 2, start = 0;
   const head = splitLine(lines[0]);
   const findCol = (words) => head.findIndex(h => words.some(w => h.toLowerCase().includes(w)));
   const hn = findCol(['氏名','名前','name']);
+  const hf = findCol(['ふりがな','フリガナ','furigana','kana','よみ','読み']);
   const hg = findCol(['性別','gender','sex']);
   const hl = findCol(['レベル','level','lv','ランク','rank']);
-  if (hn >= 0 || hg >= 0 || hl >= 0){
+  if (hn >= 0 || hf >= 0 || hg >= 0 || hl >= 0){
     start = 1;
     if (hn >= 0) nameIdx = hn;
+    if (hf >= 0) furiganaIdx = hf;
     if (hg >= 0) genderIdx = hg;
     if (hl >= 0) levelIdx = hl;
+  } else {
+    // 見出しなし：3列目が性別・4列目が数値なら新形式（氏名,ふりがな,性別,レベル）とみなす
+    const first = splitLine(lines[0]);
+    if (first.length >= 4 && normalizeGender(first[2]) && !isNaN(parseInt(first[3], 10))){
+      furiganaIdx = 1; genderIdx = 2; levelIdx = 3;
+    }
   }
   const players = []; let skipped = 0;
   for (let i = start; i < lines.length; i++){
     const cells = splitLine(lines[i]);
     const name = (cells[nameIdx] || '').trim();
+    const furigana = furiganaIdx >= 0 ? (cells[furiganaIdx] || '').trim() : '';
     const gender = normalizeGender(cells[genderIdx]);
     let level = parseInt(cells[levelIdx], 10);
     if (!name || !gender || isNaN(level)){ skipped++; continue; }
     level = Math.min(10, Math.max(1, level));
-    players.push({ id: 'p' + players.length, name, gender, level });
+    players.push({ id: 'p' + players.length, name, furigana, gender, level });
   }
   return { players, skipped };
 }
@@ -386,7 +422,7 @@ function drawRound(players, courtsWanted, history, rng){
 /* ===== UI ===== */
 const STORAGE_KEY = 'badapp003_state_v1';
 let state = {
-  roster: [],          // [{id,name,gender,level}]
+  roster: [],          // [{id,name,furigana,gender,level}]
   checked: {},         // id -> true
   courts: 2,
   history: [],         // [{courts:[[[id,id],[id,id]]], rest:[id]}]
@@ -395,6 +431,7 @@ let state = {
   showLevel: true      // 組み分けタブでレベル（個人・ペア合計・合計差）を表示するか
 };
 let currentTab = 'members';
+let memberSearch = ''; // 参加者検索の文字列（表示の絞り込みのみ、保存しない）
 let selectedChip = null; // {kind:'court'|'rest', court, pair, slot} または {kind:'rest', index}
 
 function save(){
@@ -459,7 +496,7 @@ function showTab(tab){
 
 /* --- 名簿・参加者 --- */
 function downloadSample(){
-  const csv = '\uFEFF氏名,性別,レベル\n山田太郎,男,7\n佐藤花子,女,6\n鈴木一郎,男,5\n高橋美咲,女,8\n田中健,男,4\n伊藤葵,女,5\n渡辺翔,男,9\n中村凛,女,7\n';
+  const csv = '\uFEFF氏名,ふりがな,性別,レベル\n山田太郎,やまだたろう,男,7\n佐藤花子,さとうはなこ,女,6\n鈴木一郎,すずきいちろう,男,5\n高橋美咲,たかはしみさき,女,8\n田中健,たなかけん,男,4\n伊藤葵,いとうあおい,女,5\n渡辺翔,わたなべしょう,男,9\n中村凛,なかむらりん,女,7\n';
   const blob = new Blob([csv], { type: 'text/csv' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -486,8 +523,9 @@ document.getElementById('csv-file').addEventListener('change', async (e) => {
   }
   const apply = () => {
     state.roster = players;
-    state.checked = {};
-    players.forEach(p => { state.checked[p.id] = true; });
+    state.checked = {}; // 読み込み直後は全員チェックが外れた状態
+    memberSearch = '';
+    document.getElementById('member-search').value = '';
     state.history = [];
     state.draft = null;
     state.draftConfirmed = false;
@@ -512,12 +550,20 @@ function renderMembers(){
       state.roster.filter(p => p.gender === 'F').length + '）'
     : '';
   empty.classList.toggle('hidden', state.roster.length > 0);
-  list.innerHTML = state.roster.map(p => {
+  const visible = state.roster.filter(p => matchesSearch(p, memberSearch));
+  document.getElementById('search-info').textContent =
+    memberSearch && state.roster.length
+      ? '検索結果：' + visible.length + '人（チェック状態は保持されます）' : '';
+  document.getElementById('search-empty').classList.toggle('hidden',
+    !(state.roster.length > 0 && visible.length === 0));
+  list.innerHTML = visible.map(p => {
     const checked = !!state.checked[p.id];
     return '<label class="player-item' + (checked ? ' checked' : '') + '">' +
       '<input type="checkbox" ' + (checked ? 'checked' : '') +
       ' onchange="toggleCheck(\'' + p.id + '\', this.checked)">' +
-      '<span class="name">' + esc(p.name) + '</span>' +
+      '<span class="name-wrap"><span class="name">' + esc(p.name) + '</span>' +
+      (p.furigana ? '<span class="furigana">' + esc(p.furigana) + '</span>' : '') +
+      '</span>' +
       genderBadge(p) +
       '<span class="badge level">Lv.' + p.level + '</span></label>';
   }).join('');
@@ -531,6 +577,15 @@ function renderMembers(){
     (parts.length < 4 && state.roster.length
       ? '<span style="color:var(--warn); font-weight:600;">抽選には4人以上必要です</span>' : '');
   document.getElementById('courts-input').value = state.courts;
+}
+function onSearchChange(){
+  memberSearch = document.getElementById('member-search').value;
+  renderMembers();
+}
+function clearSearch(){
+  memberSearch = '';
+  document.getElementById('member-search').value = '';
+  renderMembers();
 }
 function toggleCheck(id, on){
   if (on) state.checked[id] = true; else delete state.checked[id];
@@ -556,6 +611,8 @@ function confirmReset(){
                 history: [], draft: null, draftConfirmed: false,
                 showLevel: state.showLevel };
       selectedChip = null;
+      memberSearch = '';
+      document.getElementById('member-search').value = '';
       save(); renderAll();
       toast('リセットしました');
     });
