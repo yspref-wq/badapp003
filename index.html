@@ -155,6 +155,10 @@
         <span class="hint" id="draw-info"></span>
       </div>
       <p class="hint" id="draw-hint">「抽選する」を押すと組み合わせを作ります。選手を2人タップすると入れ替えできます（休憩者との交換も可）。よければ「この組み合わせで確定」を押してください。</p>
+      <label style="display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; cursor:pointer; margin-top:8px;">
+        <input type="checkbox" id="show-level-toggle" checked onchange="onShowLevelChange()" style="width:20px; height:20px;">
+        個人のレベルを表示
+      </label>
     </div>
     <div id="draw-area"></div>
     <div class="empty hidden" id="draw-empty">まだ組み合わせがありません。下の「抽選する」を押してください。</div>
@@ -387,7 +391,8 @@ let state = {
   courts: 2,
   history: [],         // [{courts:[[[id,id],[id,id]]], rest:[id]}]
   draft: null,         // {courts:[[[id,id],[id,id]]], rest:[id]} 未確定の組み合わせ
-  draftConfirmed: false
+  draftConfirmed: false,
+  showLevel: true      // 組み分けタブで個人のレベルを表示するか
 };
 let currentTab = 'members';
 let selectedChip = null; // {kind:'court'|'rest', court, pair, slot} または {kind:'rest', index}
@@ -548,7 +553,8 @@ function confirmReset(){
     '名簿・参加者チェック・履歴・組み合わせをすべて消します。この操作は元に戻せません。',
     'リセットする', () => {
       state = { roster: [], checked: {}, courts: state.courts,
-                history: [], draft: null, draftConfirmed: false };
+                history: [], draft: null, draftConfirmed: false,
+                showLevel: state.showLevel };
       selectedChip = null;
       save(); renderAll();
       toast('リセットしました');
@@ -582,9 +588,16 @@ function chipHTML(id, loc){
   return '<button class="chip' + (sel ? ' selected' : '') + '"' + disabled +
     ' onclick=\'tapChip(' + JSON.stringify(loc) + ')\'>' +
     '<span class="name">' + esc(p.name) + '</span>' + genderBadge(p) +
-    '<span class="badge level">Lv.' + p.level + '</span></button>';
+    (state.showLevel ? '<span class="badge level">Lv.' + p.level + '</span>' : '') +
+    '</button>';
+}
+function onShowLevelChange(){
+  state.showLevel = document.getElementById('show-level-toggle').checked;
+  save();
+  renderDraw();
 }
 function renderDraw(){
+  document.getElementById('show-level-toggle').checked = state.showLevel !== false;
   const area = document.getElementById('draw-area');
   const empty = document.getElementById('draw-empty');
   const roundNo = state.history.length + 1;
