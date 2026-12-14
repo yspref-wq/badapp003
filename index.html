@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ダブルス組み分け抽選</title>
+<style>
+  :root{
+    --bg:#f4f6f8; --card:#fff; --ink:#1c2733; --muted:#6b7a89;
+    --accent:#0e7c5b; --accent-dark:#0a5f45; --accent-soft:#e3f2ec;
+    --male:#2563eb; --male-soft:#e3ecfd; --female:#d6336c; --female-soft:#fde7f0;
+    --warn:#b45309; --danger:#c0392b; --border:#dde3ea; --radius:14px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;
+       background:var(--bg); color:var(--ink); font-size:16px;}
+  header{background:var(--accent); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:10;}
+  header h1{margin:0; font-size:19px; font-weight:700;}
+  header .sub{font-size:12px; opacity:.85; margin-top:2px;}
+  nav.tabs{display:flex; background:var(--card); border-bottom:1px solid var(--border);
+           position:sticky; top:57px; z-index:10;}
+  nav.tabs button{flex:1; padding:13px 4px; font-size:15px; font-weight:600; background:none;
+                  border:none; border-bottom:3px solid transparent; color:var(--muted); cursor:pointer;}
+  nav.tabs button.active{color:var(--accent-dark); border-bottom-color:var(--accent);}
+  main{max-width:860px; margin:0 auto; padding:14px 12px 90px;}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:var(--radius);
+        padding:16px; margin-bottom:14px;}
+  .card h2{margin:0 0 10px; font-size:16px;}
+  .hint{font-size:13px; color:var(--muted); line-height:1.6;}
+  .row{display:flex; gap:10px; flex-wrap:wrap; align-items:center;}
+  .grow{flex:1;}
+  button.btn{appearance:none; border:1px solid var(--border); background:var(--card); color:var(--ink);
+             padding:12px 18px; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; min-height:48px;}
+  button.btn:active{transform:scale(.98);}
+  button.btn.primary{background:var(--accent); border-color:var(--accent); color:#fff;}
+  button.btn.primary:disabled{background:#9db8ae; border-color:#9db8ae;}
+  button.btn.danger{color:var(--danger); border-color:#ecc9c4;}
+  button.btn.small{padding:8px 12px; min-height:40px; font-size:13px;}
+  input[type=number]{width:76px; padding:11px; font-size:17px; border:1px solid var(--border);
+                     border-radius:10px; text-align:center;}
+  label.file{display:inline-flex; align-items:center; justify-content:center; padding:12px 18px;
+             border-radius:10px; background:var(--accent); color:#fff; font-weight:600;
+             font-size:15px; cursor:pointer; min-height:48px;}
+  label.file input{display:none;}
+  .player-list{display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:8px; margin-top:12px;}
+  .player-item{display:flex; align-items:center; gap:10px; padding:11px 12px; border:1px solid var(--border);
+               border-radius:10px; cursor:pointer; min-height:52px; user-select:none;}
+  .player-item.checked{border-color:var(--accent); background:var(--accent-soft);}
+  .player-item input[type=checkbox]{width:22px; height:22px; accent-color:var(--accent); flex:none;}
+  .player-item .name{font-weight:600; flex:1; word-break:break-all;}
+  .badge{flex:none; font-size:12px; font-weight:700; padding:3px 8px; border-radius:999px;}
+  .badge.male{background:var(--male-soft); color:var(--male);}
+  .badge.female{background:var(--female-soft); color:var(--female);}
+  .badge.level{background:#eef1f4; color:var(--ink);}
+  .count-bar{display:flex; gap:14px; flex-wrap:wrap; font-size:14px; margin-top:10px; color:var(--muted);}
+  .count-bar b{color:var(--ink); font-size:17px;}
+  .court-card{background:var(--card); border:1px solid var(--border); border-radius:var(--radius);
+              padding:14px; margin-bottom:12px;}
+  .court-head{display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;}
+  .court-head .court-name{font-weight:700; font-size:16px;}
+  .court-head .diff{font-size:13px; color:var(--muted);}
+  .vs-row{display:grid; grid-template-columns:1fr auto 1fr; gap:8px; align-items:stretch;}
+  .pair{border:1px solid var(--border); border-radius:12px; padding:8px; display:flex; flex-direction:column; gap:8px;}
+  .pair .sum{text-align:center; font-size:13px; color:var(--muted); font-weight:600;}
+  .pair .sum b{color:var(--ink); font-size:16px;}
+  .vs{align-self:center; font-weight:800; color:var(--muted); font-size:14px;}
+  .chip{display:flex; align-items:center; gap:7px; width:100%; text-align:left; padding:11px 10px;
+        border:2px solid var(--border); border-radius:10px; background:#fff; cursor:pointer;
+        font-size:15px; min-height:50px;}
+  .chip .name{font-weight:600; flex:1; word-break:break-all;}
+  .chip.selected{border-color:var(--warn); background:#fdf3e3; box-shadow:0 0 0 2px #f3d9ae;}
+  .chip:disabled{cursor:default; opacity:1;}
+  .rest-area{display:flex; flex-wrap:wrap; gap:8px;}
+  .rest-area .chip{width:auto; min-width:130px; background:#f7f9fa;}
+  .action-bar{position:fixed; left:0; right:0; bottom:0; background:rgba(255,255,255,.96);
+              border-top:1px solid var(--border); padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+              display:flex; gap:10px; justify-content:center; z-index:20;}
+  .action-bar .btn{flex:1; max-width:300px;}
+  table.stats{width:100%; border-collapse:collapse; font-size:14px;}
+  table.stats th, table.stats td{padding:8px 6px; border-bottom:1px solid var(--border); text-align:left;}
+  table.stats th{color:var(--muted); font-size:12px;}
+  table.stats td.num, table.stats th.num{text-align:center;}
+  .history-round{border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; font-size:14px;}
+  .history-round .r-head{font-weight:700; margin-bottom:4px;}
+  .history-round .r-line{color:#33414f; line-height:1.7;}
+  .empty{padding:26px 10px; text-align:center; color:var(--muted); font-size:14px; line-height:1.8;}
+  #toast{position:fixed; left:50%; bottom:92px; transform:translateX(-50%) translateY(20px);
+         background:#22303c; color:#fff; padding:11px 18px; border-radius:999px; font-size:14px;
+         opacity:0; pointer-events:none; transition:.25s; z-index:50; max-width:92vw; text-align:center;}
+  #toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+  .modal-bg{position:fixed; inset:0; background:rgba(20,30,40,.45); display:none;
+            align-items:center; justify-content:center; z-index:60; padding:18px;}
+  .modal-bg.show{display:flex;}
+  .modal{background:#fff; border-radius:16px; padding:20px; max-width:420px; width:100%;}
+  .modal h3{margin:0 0 10px; font-size:16px;}
+  .modal p{font-size:14px; line-height:1.7; color:#33414f;}
+  .modal .row{margin-top:16px; justify-content:flex-end;}
+  .hidden{display:none !important;}
+  @media (max-width:520px){
+    .vs-row{grid-template-columns:1fr; }
+    .vs{text-align:center; padding:1px 0;}
+    nav.tabs{top:55px;}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏸 ダブルス組み分け抽選</h1>
+  <div class="sub">レベル・男女ミックス・重複回避を考えて組み分けします</div>
+</header>
+<nav class="tabs">
+  <button id="tab-btn-members" class="active" onclick="showTab('members')">参加者</button>
+  <button id="tab-btn-draw" onclick="showTab('draw')">組み分け</button>
+  <button id="tab-btn-history" onclick="showTab('history')">履歴・集計</button>
+</nav>
+<main>
+  <!-- 参加者タブ -->
+  <section id="tab-members">
+    <div class="card">
+      <h2>名簿CSVを読み込む</h2>
+      <p class="hint">「氏名,性別,レベル」のCSVをアップロードしてください。レベルは1〜10（10が一番強い）、性別は男/女・M/Fなどに対応。Excelで保存したCSV（Shift_JIS）もそのまま読めます。</p>
+      <div class="row">
+        <label class="file">📂 CSVを選ぶ<input type="file" id="csv-file" accept=".csv,text/csv"></label>
+        <button class="btn" onclick="downloadSample()">サンプルCSV</button>
+      </div>
+      <div id="roster-info" class="hint" style="margin-top:10px;"></div>
+    </div>
+    <div class="card" id="members-card">
+      <h2>当日の参加者にチェック</h2>
+      <div class="row">
+        <button class="btn small" onclick="checkAll(true)">全員チェック</button>
+        <button class="btn small" onclick="checkAll(false)">全て外す</button>
+        <span class="grow"></span>
+        <label style="font-size:14px; font-weight:600;">コート数
+          <input type="number" id="courts-input" min="1" max="20" value="2" onchange="onCourtsChange()">
+        </label>
+      </div>
+      <div class="count-bar" id="count-bar"></div>
+      <div class="player-list" id="player-list"></div>
+      <div class="empty" id="members-empty">名簿CSVを読み込むと、ここに参加者一覧が表示されます。</div>
+    </div>
+    <div class="card">
+      <h2>当日のデータ</h2>
+      <p class="hint">名簿・参加者チェック・履歴はこのブラウザに一時保存され、再読み込みしても復元されます。別の日の練習を始めるときはリセットしてください。</p>
+      <button class="btn danger" onclick="confirmReset()">当日のデータをリセット</button>
+    </div>
+  </section>
+
+  <!-- 組み分けタブ -->
+  <section id="tab-draw" class="hidden">
+    <div class="card">
+      <div class="row">
+        <h2 style="margin:0;" id="round-title">組み分け</h2>
+        <span class="grow"></span>
+        <span class="hint" id="draw-info"></span>
+      </div>
+      <p class="hint" id="draw-hint">「抽選する」を押すと組み合わせを作ります。選手を2人タップすると入れ替えできます（休憩者との交換も可）。よければ「この組み合わせで確定」を押してください。</p>
+    </div>
+    <div id="draw-area"></div>
+    <div class="empty hidden" id="draw-empty">まだ組み合わせがありません。下の「抽選する」を押してください。</div>
+  </section>
+
+  <!-- 履歴タブ -->
+  <section id="tab-history" class="hidden">
+    <div class="card">
+      <h2>出場・休憩回数</h2>
+      <div id="stats-area"><div class="empty">確定したラウンドがまだありません。</div></div>
+    </div>
+    <div class="card">
+      <h2>過去の組み合わせ</h2>
+      <div id="history-area"><div class="empty">確定したラウンドがまだありません。</div></div>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn small danger hidden" id="undo-btn" onclick="undoLastRound()">直近のラウンドを取り消す</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="action-bar" id="action-bar"></div>
+<div id="toast"></div>
+<div class="modal-bg" id="modal-bg">
+  <div class="modal">
+    <h3 id="modal-title"></h3>
+    <p id="modal-body"></p>
+    <div class="row">
+      <button class="btn" onclick="closeModal()">キャンセル</button>
+      <button class="btn primary" id="modal-ok">OK</button>
+    </div>
+  </div>
+</div>
+<script>
+'use strict';
+/* ===== 純粋ロジック（テスト対象） ===== */
+
+// 乱数（テスト用に差し替え可能）
+function mulberry32(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function shuffle(arr, rng){
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--){
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function normalizeGender(v){
+  if (v == null) return null;
+  const s = String(v).trim().toLowerCase();
+  if (['男','男性','m','male','man','男子'].includes(s)) return 'M';
+  if (['女','女性','f','female','woman','女子'].includes(s)) return 'F';
+  if (s.startsWith('男')) return 'M';
+  if (s.startsWith('女')) return 'F';
+  return null;
+}
+
+// CSVテキストを名簿配列に変換する。戻り値 {players:[{id,name,gender,level}], skipped:件数}
+function parseRosterCSV(text){
+  const lines = String(text).replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)
+    .filter(l => l.trim() !== '');
+  if (lines.length === 0) return { players: [], skipped: 0 };
+  const splitLine = (line) => {
+    const cells = []; let cur = ''; let inQ = false;
+    for (let i = 0; i < line.length; i++){
+      const c = line[i];
+      if (inQ){
+        if (c === '"'){ if (line[i+1] === '"'){ cur += '"'; i++; } else inQ = false; }
+        else cur += c;
+      } else if (c === '"') inQ = true;
+      else if (c === ','){ cells.push(cur); cur = ''; }
+      else cur += c;
+    }
+    cells.push(cur);
+    return cells.map(c => c.trim());
+  };
+  let nameIdx = 0, genderIdx = 1, levelIdx = 2, start = 0;
+  const head = splitLine(lines[0]);
+  const findCol = (words) => head.findIndex(h => words.some(w => h.toLowerCase().includes(w)));
+  const hn = findCol(['氏名','名前','name']);
+  const hg = findCol(['性別','gender','sex']);
+  const hl = findCol(['レベル','level','lv','ランク','rank']);
+  if (hn >= 0 || hg >= 0 || hl >= 0){
+    start = 1;
+    if (hn >= 0) nameIdx = hn;
+    if (hg >= 0) genderIdx = hg;
+    if (hl >= 0) levelIdx = hl;
+  }
+  const players = []; let skipped = 0;
+  for (let i = start; i < lines.length; i++){
+    const cells = splitLine(lines[i]);
+    const name = (cells[nameIdx] || '').trim();
+    const gender = normalizeGender(cells[genderIdx]);
+    let level = parseInt(cells[levelIdx], 10);
+    if (!name || !gender || isNaN(level)){ skipped++; continue; }
+    level = Math.min(10, Math.max(1, level));
+    players.push({ id: 'p' + players.length, name, gender, level });
+  }
+  return { players, skipped };
+}
+
+function pairKey(a, b){ return a < b ? a + '|' + b : b + '|' + a; }
+
+// 履歴（確定ラウンド配列）から集計を作る
+// history: [{courts:[[[id,id],[id,id]],...], rest:[id,...]}, ...]
+function computeStats(history){
+  const play = {}, rest = {}, pairCount = {}, oppCount = {};
+  let lastRest = new Set();
+  for (const round of history){
+    for (const court of round.courts){
+      const [pairA, pairB] = court;
+      for (const id of [...pairA, ...pairB]) play[id] = (play[id] || 0) + 1;
+      const pkA = pairKey(pairA[0], pairA[1]);
+      const pkB = pairKey(pairB[0], pairB[1]);
+      pairCount[pkA] = (pairCount[pkA] || 0) + 1;
+      pairCount[pkB] = (pairCount[pkB] || 0) + 1;
+      for (const a of pairA) for (const b of pairB){
+        const k = pairKey(a, b);
+        oppCount[k] = (oppCount[k] || 0) + 1;
+      }
+    }
+    for (const id of round.rest) rest[id] = (rest[id] || 0) + 1;
+    lastRest = new Set(round.rest);
+  }
+  return { play, rest, pairCount, oppCount, lastRest };
+}
+
+// 組み合わせのコスト（小さいほど良い）
+// arrangement: {courts:[[[player,player],[player,player]],...], rest:[player,...]}
+const W = {
+  sumDiffSq: 50,     // ① 対戦ペア合計レベル差（最重視）
+  nonMixed: 20,      // ② 男女ミックスでないペア（同レベルと同順位）
+  pairLevelDiff: 5,  // ② ペア内レベル差（男女ミックスと同順位。レベル差4で非ミックスと同程度）
+  pairRepeat: 600,   // 同じペアの再結成
+  oppRepeat: 150,    // 同じ相手との再戦（1組あたり）
+  restFair: 60,      // 休憩の公平さ
+  restConsecutive: 400 // 連続休憩
+};
+function arrangementCost(arr, stats, hasBothGenders){
+  let cost = 0;
+  for (const court of arr.courts){
+    const [pairA, pairB] = court;
+    const sumA = pairA[0].level + pairA[1].level;
+    const sumB = pairB[0].level + pairB[1].level;
+    const diff = sumA - sumB;
+    cost += diff * diff * W.sumDiffSq;
+    for (const pair of court){
+      if (hasBothGenders && pair[0].gender === pair[1].gender) cost += W.nonMixed;
+      cost += Math.abs(pair[0].level - pair[1].level) * W.pairLevelDiff;
+      cost += (stats.pairCount[pairKey(pair[0].id, pair[1].id)] || 0) * W.pairRepeat;
+    }
+    for (const a of pairA) for (const b of pairB){
+      cost += (stats.oppCount[pairKey(a.id, b.id)] || 0) * W.oppRepeat;
+    }
+  }
+  for (const p of arr.rest){
+    // 出場が多く休憩が少ない人ほど休憩させたい（コストを下げる）
+    const restScore = (stats.play[p.id] || 0) - (stats.rest[p.id] || 0) * 2;
+    cost -= restScore * W.restFair;
+    if (stats.lastRest.has(p.id)) cost += W.restConsecutive;
+  }
+  return cost;
+}
+
+// 1ラウンド分の組み分けを抽選する
+// players: 当日参加者 [{id,name,gender,level}], courtsWanted: コート数, history: 確定履歴
+// 戻り値: {courts:[[[p,p],[p,p]],...], rest:[p,...]} または null（4人未満）
+function drawRound(players, courtsWanted, history, rng){
+  rng = rng || Math.random;
+  const n = players.length;
+  if (n < 4) return null;
+  const courts = Math.max(1, Math.min(courtsWanted || 1, Math.floor(n / 4)));
+  const stats = computeStats(history || []);
+  const hasBothGenders = players.some(p => p.gender === 'M') && players.some(p => p.gender === 'F');
+
+  // スロット表現: 先頭 courts*4 人が出場（4人ずつコート、2人ずつペア）、残りが休憩
+  const toArrangement = (slots) => {
+    const cs = [];
+    for (let c = 0; c < courts; c++){
+      const b = c * 4;
+      cs.push([[slots[b], slots[b+1]], [slots[b+2], slots[b+3]]]);
+    }
+    return { courts: cs, rest: slots.slice(courts * 4) };
+  };
+
+  let best = null, bestCost = Infinity;
+  const restarts = n <= 16 ? 24 : 14;
+  const steps = 1600;
+  for (let r = 0; r < restarts; r++){
+    // 初期配置：休憩候補（出場多・休憩少・非連続休憩）を後ろに寄せつつランダム性を持たせる
+    const scored = players.map(p => ({
+      p,
+      s: ((stats.play[p.id] || 0) - (stats.rest[p.id] || 0) * 2)
+         - (stats.lastRest.has(p.id) ? 5 : 0) + rng() * 3
+    })).sort((a, b) => a.s - b.s).map(x => x.p);
+    const slots = shuffle(scored.slice(0, courts * 4), rng)
+      .concat(shuffle(scored.slice(courts * 4), rng));
+    let cur = arrangementCost(toArrangement(slots), stats, hasBothGenders);
+    // 局所改善：ランダムな2人交換（休憩者との交換含む）でコストが下がれば採用
+    for (let step = 0; step < steps; step++){
+      const i = Math.floor(rng() * n);
+      const j = Math.floor(rng() * n);
+      if (i === j) continue;
+      [slots[i], slots[j]] = [slots[j], slots[i]];
+      const c = arrangementCost(toArrangement(slots), stats, hasBothGenders);
+      if (c < cur){ cur = c; }
+      else { [slots[i], slots[j]] = [slots[j], slots[i]]; }
+    }
+    if (cur < bestCost){ bestCost = cur; best = slots.slice(); }
+  }
+  return toArrangement(best);
+}
+</script>
+<script>
+'use strict';
+/* ===== UI ===== */
+const STORAGE_KEY = 'badapp003_state_v1';
+let state = {
+  roster: [],          // [{id,name,gender,level}]
+  checked: {},         // id -> true
+  courts: 2,
+  history: [],         // [{courts:[[[id,id],[id,id]]], rest:[id]}]
+  draft: null,         // {courts:[[[id,id],[id,id]]], rest:[id]} 未確定の組み合わせ
+  draftConfirmed: false
+};
+let currentTab = 'members';
+let selectedChip = null; // {kind:'court'|'rest', court, pair, slot} または {kind:'rest', index}
+
+function save(){
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch(e){}
+}
+function load(){
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw){
+      const s = JSON.parse(raw);
+      if (s && Array.isArray(s.roster)) state = Object.assign(state, s);
+    }
+  } catch(e){}
+}
+function byId(id){ return state.roster.find(p => p.id === id); }
+function participants(){ return state.roster.filter(p => state.checked[p.id]); }
+function esc(s){
+  return String(s).replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function genderBadge(p){
+  return p.gender === 'M'
+    ? '<span class="badge male">男</span>'
+    : '<span class="badge female">女</span>';
+}
+let toastTimer = null;
+function toast(msg){
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+let modalOkHandler = null;
+function showModal(title, body, okLabel, onOk){
+  document.getElementById('modal-title').textContent = title;
+  document.getElementById('modal-body').textContent = body;
+  const ok = document.getElementById('modal-ok');
+  ok.textContent = okLabel || 'OK';
+  modalOkHandler = onOk;
+  document.getElementById('modal-bg').classList.add('show');
+}
+function closeModal(){
+  document.getElementById('modal-bg').classList.remove('show');
+  modalOkHandler = null;
+}
+document.getElementById('modal-ok').addEventListener('click', () => {
+  const h = modalOkHandler;
+  closeModal();
+  if (h) h();
+});
+
+function showTab(tab){
+  currentTab = tab;
+  for (const t of ['members','draw','history']){
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+    document.getElementById('tab-btn-' + t).classList.toggle('active', t === tab);
+  }
+  renderActionBar();
+  window.scrollTo(0, 0);
+}
+
+/* --- 名簿・参加者 --- */
+function downloadSample(){
+  const csv = '\uFEFF氏名,性別,レベル\n山田太郎,男,7\n佐藤花子,女,6\n鈴木一郎,男,5\n高橋美咲,女,8\n田中健,男,4\n伊藤葵,女,5\n渡辺翔,男,9\n中村凛,女,7\n';
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '名簿サンプル.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+document.getElementById('csv-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const buf = await file.arrayBuffer();
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch(err){
+    text = new TextDecoder('shift_jis').decode(buf);
+  }
+  const { players, skipped } = parseRosterCSV(text);
+  if (players.length === 0){
+    toast('名簿を読み込めませんでした。CSVの形式を確認してください');
+    return;
+  }
+  const apply = () => {
+    state.roster = players;
+    state.checked = {};
+    players.forEach(p => { state.checked[p.id] = true; });
+    state.history = [];
+    state.draft = null;
+    state.draftConfirmed = false;
+    selectedChip = null;
+    save(); renderAll();
+    toast('名簿' + players.length + '人を読み込みました' +
+          (skipped ? '（形式不正' + skipped + '行を除く）' : ''));
+  };
+  if (state.history.length > 0){
+    showModal('名簿を読み込み直しますか？',
+      '新しい名簿を読み込むと、当日の履歴・組み合わせはリセットされます。',
+      '読み込む', apply);
+  } else apply();
+});
+
+function renderMembers(){
+  const list = document.getElementById('player-list');
+  const empty = document.getElementById('members-empty');
+  document.getElementById('roster-info').textContent = state.roster.length
+    ? '名簿：' + state.roster.length + '人（男' +
+      state.roster.filter(p => p.gender === 'M').length + '・女' +
+      state.roster.filter(p => p.gender === 'F').length + '）'
+    : '';
+  empty.classList.toggle('hidden', state.roster.length > 0);
+  list.innerHTML = state.roster.map(p => {
+    const checked = !!state.checked[p.id];
+    return '<label class="player-item' + (checked ? ' checked' : '') + '">' +
+      '<input type="checkbox" ' + (checked ? 'checked' : '') +
+      ' onchange="toggleCheck(\'' + p.id + '\', this.checked)">' +
+      '<span class="name">' + esc(p.name) + '</span>' +
+      genderBadge(p) +
+      '<span class="badge level">Lv.' + p.level + '</span></label>';
+  }).join('');
+  const parts = participants();
+  const usable = Math.min(state.courts, Math.floor(parts.length / 4));
+  const restN = parts.length - usable * 4;
+  document.getElementById('count-bar').innerHTML =
+    '<span>参加者 <b>' + parts.length + '</b> 人</span>' +
+    '<span>使用コート <b>' + usable + '</b> 面</span>' +
+    '<span>休憩 <b>' + (parts.length >= 4 ? restN : parts.length) + '</b> 人</span>' +
+    (parts.length < 4 && state.roster.length
+      ? '<span style="color:var(--warn); font-weight:600;">抽選には4人以上必要です</span>' : '');
+  document.getElementById('courts-input').value = state.courts;
+}
+function toggleCheck(id, on){
+  if (on) state.checked[id] = true; else delete state.checked[id];
+  save(); renderMembers(); renderActionBar();
+}
+function checkAll(on){
+  state.checked = {};
+  if (on) state.roster.forEach(p => { state.checked[p.id] = true; });
+  save(); renderMembers(); renderActionBar();
+}
+function onCourtsChange(){
+  let v = parseInt(document.getElementById('courts-input').value, 10);
+  if (isNaN(v) || v < 1) v = 1;
+  if (v > 20) v = 20;
+  state.courts = v;
+  save(); renderMembers();
+}
+function confirmReset(){
+  showModal('当日のデータをリセットしますか？',
+    '名簿・参加者チェック・履歴・組み合わせをすべて消します。この操作は元に戻せません。',
+    'リセットする', () => {
+      state = { roster: [], checked: {}, courts: state.courts,
+                history: [], draft: null, draftConfirmed: false };
+      selectedChip = null;
+      save(); renderAll();
+      toast('リセットしました');
+    });
+}
+
+/* --- 組み分け --- */
+function doDraw(){
+  const parts = participants();
+  if (parts.length < 4){
+    toast('抽選には参加者が4人以上必要です');
+    showTab('members');
+    return;
+  }
+  const result = drawRound(parts, state.courts, state.history, Math.random);
+  state.draft = {
+    courts: result.courts.map(court => court.map(pair => pair.map(p => p.id))),
+    rest: result.rest.map(p => p.id)
+  };
+  state.draftConfirmed = false;
+  selectedChip = null;
+  save();
+  showTab('draw');
+  renderDraw();
+}
+function chipHTML(id, loc){
+  const p = byId(id);
+  if (!p) return '';
+  const sel = selectedChip && JSON.stringify(selectedChip) === JSON.stringify(loc);
+  const disabled = state.draftConfirmed ? ' disabled' : '';
+  return '<button class="chip' + (sel ? ' selected' : '') + '"' + disabled +
+    ' onclick=\'tapChip(' + JSON.stringify(loc) + ')\'>' +
+    '<span class="name">' + esc(p.name) + '</span>' + genderBadge(p) +
+    '<span class="badge level">Lv.' + p.level + '</span></button>';
+}
+function renderDraw(){
+  const area = document.getElementById('draw-area');
+  const empty = document.getElementById('draw-empty');
+  const roundNo = state.history.length + 1;
+  document.getElementById('round-title').textContent =
+    state.draftConfirmed ? '第' + state.history.length + 'ラウンド（確定済み）'
+                         : '第' + roundNo + 'ラウンド';
+  const parts = participants();
+  document.getElementById('draw-info').textContent =
+    '参加者' + parts.length + '人 ／ ' + state.courts + 'コート指定';
+  if (!state.draft){
+    area.innerHTML = '';
+    empty.classList.remove('hidden');
+    renderActionBar();
+    return;
+  }
+  empty.classList.add('hidden');
+  let html = '';
+  state.draft.courts.forEach((court, ci) => {
+    const sums = court.map(pair =>
+      pair.reduce((s, id) => s + (byId(id) ? byId(id).level : 0), 0));
+    const pairHTML = (pair, pi) =>
+      '<div class="pair">' +
+        pair.map((id, si) => chipHTML(id, { kind:'court', court:ci, pair:pi, slot:si })).join('') +
+        '<div class="sum">合計 <b>' + sums[pi] + '</b></div></div>';
+    html += '<div class="court-card"><div class="court-head">' +
+      '<span class="court-name">コート' + (ci + 1) + '</span>' +
+      '<span class="diff">合計レベル差 ' + Math.abs(sums[0] - sums[1]) + '</span></div>' +
+      '<div class="vs-row">' + pairHTML(court[0], 0) +
+      '<div class="vs">VS</div>' + pairHTML(court[1], 1) + '</div></div>';
+  });
+  if (state.draft.rest.length){
+    html += '<div class="court-card"><div class="court-head">' +
+      '<span class="court-name">休憩</span>' +
+      '<span class="diff">' + state.draft.rest.length + '人</span></div>' +
+      '<div class="rest-area">' +
+      state.draft.rest.map((id, i) => chipHTML(id, { kind:'rest', index:i })).join('') +
+      '</div></div>';
+  }
+  area.innerHTML = html;
+  renderActionBar();
+}
+function getSlot(loc){
+  return loc.kind === 'court'
+    ? state.draft.courts[loc.court][loc.pair][loc.slot]
+    : state.draft.rest[loc.index];
+}
+function setSlot(loc, id){
+  if (loc.kind === 'court') state.draft.courts[loc.court][loc.pair][loc.slot] = id;
+  else state.draft.rest[loc.index] = id;
+}
+function tapChip(loc){
+  if (state.draftConfirmed || !state.draft) return;
+  if (!selectedChip){
+    selectedChip = loc;
+  } else if (JSON.stringify(selectedChip) === JSON.stringify(loc)){
+    selectedChip = null;
+  } else {
+    const a = getSlot(selectedChip), b = getSlot(loc);
+    setSlot(selectedChip, b);
+    setSlot(loc, a);
+    selectedChip = null;
+    save();
+    toast('入れ替えました');
+  }
+  renderDraw();
+}
+function confirmDraft(){
+  if (!state.draft || state.draftConfirmed) return;
+  state.history.push(JSON.parse(JSON.stringify(state.draft)));
+  state.draftConfirmed = true;
+  selectedChip = null;
+  save(); renderDraw(); renderHistory();
+  toast('第' + state.history.length + 'ラウンドを確定しました');
+}
+
+/* --- 履歴・集計 --- */
+function nameOf(id){ const p = byId(id); return p ? p.name : '（不明）'; }
+function renderHistory(){
+  const statsArea = document.getElementById('stats-area');
+  const histArea = document.getElementById('history-area');
+  document.getElementById('undo-btn').classList.toggle('hidden', state.history.length === 0);
+  if (state.history.length === 0){
+    statsArea.innerHTML = '<div class="empty">確定したラウンドがまだありません。</div>';
+    histArea.innerHTML = '<div class="empty">確定したラウンドがまだありません。</div>';
+    return;
+  }
+  const stats = computeStats(state.history);
+  const rows = state.roster
+    .filter(p => (stats.play[p.id] || 0) + (stats.rest[p.id] || 0) > 0)
+    .sort((a, b) => (stats.rest[b.id] || 0) - (stats.rest[a.id] || 0))
+    .map(p => '<tr><td>' + esc(p.name) + '</td><td>' + genderBadge(p) + '</td>' +
+      '<td class="num">Lv.' + p.level + '</td>' +
+      '<td class="num">' + (stats.play[p.id] || 0) + '</td>' +
+      '<td class="num">' + (stats.rest[p.id] || 0) + '</td></tr>').join('');
+  statsArea.innerHTML = '<table class="stats"><tr><th>氏名</th><th>性別</th>' +
+    '<th class="num">レベル</th><th class="num">出場</th><th class="num">休憩</th></tr>' +
+    rows + '</table>';
+  histArea.innerHTML = state.history.map((round, i) => {
+    const lines = round.courts.map((court, ci) =>
+      'コート' + (ci + 1) + '：' +
+      court.map(pair => pair.map(nameOf).map(esc).join('・')).join(' 対 ')
+    ).join('<br>');
+    const rest = round.rest.length
+      ? '<br>休憩：' + round.rest.map(nameOf).map(esc).join('、') : '';
+    return '<div class="history-round"><div class="r-head">第' + (i + 1) +
+      'ラウンド</div><div class="r-line">' + lines + rest + '</div></div>';
+  }).reverse().join('');
+}
+function undoLastRound(){
+  if (state.history.length === 0) return;
+  showModal('直近のラウンドを取り消しますか？',
+    '第' + state.history.length + 'ラウンドの確定を取り消し、履歴から削除します。組み合わせは調整可能な状態に戻ります。',
+    '取り消す', () => {
+      const last = state.history.pop();
+      state.draft = last;
+      state.draftConfirmed = false;
+      selectedChip = null;
+      save(); renderDraw(); renderHistory();
+      toast('取り消しました');
+    });
+}
+
+/* --- 下部アクションバー --- */
+function renderActionBar(){
+  const bar = document.getElementById('action-bar');
+  const parts = participants();
+  if (currentTab === 'members'){
+    bar.innerHTML = '<button class="btn primary" ' +
+      (parts.length < 4 ? 'disabled' : '') +
+      ' onclick="doDraw()">🎲 第' + (state.history.length + 1) +
+      'ラウンドを抽選する（参加者' + parts.length + '人）</button>';
+  } else if (currentTab === 'draw'){
+    if (!state.draft){
+      bar.innerHTML = '<button class="btn primary" ' +
+        (parts.length < 4 ? 'disabled' : '') +
+        ' onclick="doDraw()">🎲 抽選する</button>';
+    } else if (state.draftConfirmed){
+      bar.innerHTML = '<button class="btn primary" ' +
+        (parts.length < 4 ? 'disabled' : '') +
+        ' onclick="doDraw()">🎲 次のラウンドを抽選する</button>';
+    } else {
+      bar.innerHTML =
+        '<button class="btn" onclick="doDraw()">🔁 引き直し</button>' +
+        '<button class="btn primary" onclick="confirmDraft()">✅ この組み合わせで確定</button>';
+    }
+  } else {
+    bar.innerHTML = '<button class="btn primary" ' +
+      (parts.length < 4 ? 'disabled' : '') +
+      ' onclick="doDraw()">🎲 次のラウンドを抽選する</button>';
+  }
+}
+
+function renderAll(){
+  renderMembers();
+  renderDraw();
+  renderHistory();
+  renderActionBar();
+}
+load();
+renderAll();
+</script>
+</body>
+</html>
