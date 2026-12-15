@@ -192,7 +192,7 @@
       <label style="display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; margin-top:8px;">
         組み分けの優先順位
         <select id="draw-mode-select" onchange="onDrawModeChange()" style="flex:1; min-width:0; padding:11px; font-size:16px; border:1px solid var(--border); border-radius:10px; background:#fff;">
-          <option value="balanced">今まで通り</option>
+          <option value="balanced">通常使用</option>
           <option value="mixed">男女ミックス優先</option>
           <option value="sameGender">男女別優先</option>
           <option value="closeLevel">レベルが近い人優先</option>
@@ -392,13 +392,13 @@ function computeStats(history){
 // arrangement: {courts:[[[player,player],[player,player]],...], rest:[player,...]}
 // 組み分けモードごとに重みを変える。どのモードでもペア合計差・重複回避・休憩均等化は考慮する。
 const DRAW_MODE_WEIGHTS = {
-  // 今まで通り：①ペア合計差を最重視 ②男女ミックスと同レベル同士は同順位
+  // 通常使用：①ペア合計差を最重視 ②男女ミックスと同レベル同士は同順位
   balanced:   { nonMixed: 20,  mixed: 0,   pairLevelDiff: 5 },
-  // 男女ミックス優先：同性ペアへのペナルティを今まで通りの15倍に
+  // 男女ミックス優先：同性ペアへのペナルティを通常使用の15倍に
   mixed:      { nonMixed: 300, mixed: 0,   pairLevelDiff: 5 },
   // 男女別優先：男女ペアへのペナルティを付ける（同性ペア優先）
   sameGender: { nonMixed: 0,   mixed: 300, pairLevelDiff: 5 },
-  // レベルが近い人優先：ペア内レベル差のペナルティを今まで通りの12倍に
+  // レベルが近い人優先：ペア内レベル差のペナルティを通常使用の12倍に
   closeLevel: { nonMixed: 20,  mixed: 0,   pairLevelDiff: 60 }
 };
 const W = {
