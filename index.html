@@ -91,6 +91,11 @@
   table.stats th, table.stats td{padding:8px 6px; border-bottom:1px solid var(--border); text-align:left;}
   table.stats th{color:var(--muted); font-size:12px;}
   table.stats td.num, table.stats th.num{text-align:center;}
+  .fold-head{margin-bottom:4px;}
+  .fold-toggle{appearance:none; border:none; background:none; color:var(--ink);
+               font-size:16px; font-weight:700; cursor:pointer; padding:10px 4px;
+               min-height:44px; text-align:left;}
+  .fold-body{margin-top:8px;}
   .history-round{border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; font-size:14px;}
   .history-round .r-head{font-weight:700; margin-bottom:4px;}
   .history-round .r-line{color:#33414f; line-height:1.7;}
@@ -216,12 +221,22 @@
   <!-- 履歴タブ -->
   <section id="tab-history" class="hidden">
     <div class="card">
-      <h2>出場・休憩回数</h2>
-      <div id="stats-area"><div class="empty">確定したラウンドがまだありません。</div></div>
+      <div class="row fold-head">
+        <button class="fold-toggle" id="stats-fold-btn" aria-expanded="false"
+                onclick="toggleHistoryBlock('stats')">▶ 出場・休憩回数</button>
+        <span class="grow"></span>
+        <button class="btn small" id="stats-csv-btn" onclick="exportStatsCSV()">⬇️ CSV出力</button>
+      </div>
+      <div id="stats-area" class="fold-body hidden"><div class="empty">確定したラウンドがまだありません。</div></div>
     </div>
     <div class="card">
-      <h2>過去の組み合わせ</h2>
-      <div id="history-area"><div class="empty">確定したラウンドがまだありません。</div></div>
+      <div class="row fold-head">
+        <button class="fold-toggle" id="history-fold-btn" aria-expanded="false"
+                onclick="toggleHistoryBlock('history')">▶ 過去の組み合わせ</button>
+        <span class="grow"></span>
+        <button class="btn small" id="history-csv-btn" onclick="exportHistoryCSV()">⬇️ CSV出力</button>
+      </div>
+      <div id="history-area" class="fold-body hidden"><div class="empty">確定したラウンドがまだありません。</div></div>
       <div class="row" style="margin-top:10px;">
         <button class="btn small danger hidden" id="undo-btn" onclick="undoLastRound()">直近のラウンドを取り消す</button>
       </div>
@@ -353,17 +368,53 @@ function validateRoster(players){
   return null;
 }
 
+// CSVの1セルをエスケープする（カンマ・引用符・改行を含む場合は引用符で囲む）
+function csvCell(v){
+  const s = String(v == null ? '' : v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function csvLine(cells){ return cells.map(csvCell).join(','); }
+
 // 名簿をCSVテキスト（氏名,ふりがな,性別,レベル）にする
 function buildRosterCSV(players){
-  const cell = (v) => {
-    const s = String(v == null ? '' : v);
-    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  };
   const lines = ['氏名,ふりがな,性別,レベル'];
   for (const p of players){
-    lines.push([p.name, p.furigana || '', p.gender === 'M' ? '男' : '女', p.level]
-      .map(cell).join(','));
+    lines.push(csvLine([p.name, p.furigana || '',
+      p.gender === 'M' ? '男' : '女', p.level]));
   }
+  return lines.join('\r\n') + '\r\n';
+}
+
+// 出場・休憩回数をCSVテキストにする（表示と同じく、出場・休憩のある人を休憩回数の多い順に）
+// roster: 名簿配列、stats: computeStats の結果
+function buildStatsCSV(roster, stats){
+  const lines = ['氏名,ふりがな,性別,レベル,出場回数,休憩回数'];
+  const rows = (roster || [])
+    .filter(p => (stats.play[p.id] || 0) + (stats.rest[p.id] || 0) > 0)
+    .sort((a, b) => (stats.rest[b.id] || 0) - (stats.rest[a.id] || 0));
+  for (const p of rows){
+    lines.push(csvLine([p.name, p.furigana || '',
+      p.gender === 'M' ? '男' : '女', p.level,
+      stats.play[p.id] || 0, stats.rest[p.id] || 0]));
+  }
+  return lines.join('\r\n') + '\r\n';
+}
+
+// 過去の組み合わせをCSVテキストにする（1行1コート、休憩者はラウンドごとに1行）
+// history: 確定ラウンド配列、nameOf: id -> 氏名 の関数
+function buildHistoryCSV(history, nameOf){
+  const lines = ['ラウンド,コート,ペア1,ペア2,休憩者'];
+  (history || []).forEach((round, i) => {
+    round.courts.forEach((court, ci) => {
+      lines.push(csvLine([i + 1, ci + 1,
+        court[0].map(nameOf).join('・'),
+        court[1].map(nameOf).join('・'), '']));
+    });
+    if (round.rest && round.rest.length){
+      lines.push(csvLine([i + 1, '休憩', '', '',
+        round.rest.map(nameOf).join('、')]));
+    }
+  });
   return lines.join('\r\n') + '\r\n';
 }
 
@@ -851,19 +902,21 @@ function cancelEdit(){
       '保存していない変更は失われます。', '破棄する', discard);
   } else discard();
 }
+// CSVテキストをBOM付きUTF-8でダウンロードする（Excelでも文字化けしない）
+function downloadCSV(filename, csvText){
+  const blob = new Blob(['\uFEFF' + csvText], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 function exportRosterCSV(){
   if (state.roster.length === 0){
     toast('名簿がありません。CSVを読み込むか、編集で参加者を追加してください');
     return;
   }
-  // BOM付きUTF-8でExcelでも文字化けしないようにする
-  const blob = new Blob(['\uFEFF' + buildRosterCSV(state.roster)],
-    { type: 'text/csv' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = '名簿.csv';
-  a.click();
-  URL.revokeObjectURL(a.href);
+  downloadCSV('名簿.csv', buildRosterCSV(state.roster));
   toast('名簿CSVを出力しました（' + state.roster.length + '人）');
 }
 function confirmReset(){
@@ -1080,15 +1133,51 @@ function confirmDraft(){
 }
 
 /* --- 履歴・集計 --- */
+// 折りたたみの開閉状態（デフォルトは両方とも折りたたみ。保存しないので開き直すと折りたたみに戻る）
+let statsBlockOpen = false;
+let historyBlockOpen = false;
+function toggleHistoryBlock(which){
+  if (which === 'stats') statsBlockOpen = !statsBlockOpen;
+  else historyBlockOpen = !historyBlockOpen;
+  renderHistory();
+}
 function nameOf(id){
   const p = byId(id);
   if (p) return p.name;
   return (state.removedNames && state.removedNames[id]) || '（不明）';
 }
+function exportStatsCSV(){
+  if (state.history.length === 0){
+    toast('確定したラウンドがまだありません');
+    return;
+  }
+  downloadCSV('出場・休憩回数.csv',
+    buildStatsCSV(state.roster, computeStats(state.history)));
+  toast('出場・休憩回数CSVを出力しました');
+}
+function exportHistoryCSV(){
+  if (state.history.length === 0){
+    toast('確定したラウンドがまだありません');
+    return;
+  }
+  downloadCSV('過去の組み合わせ.csv', buildHistoryCSV(state.history, nameOf));
+  toast('過去の組み合わせCSVを出力しました（' + state.history.length + 'ラウンド）');
+}
 function renderHistory(){
   const statsArea = document.getElementById('stats-area');
   const histArea = document.getElementById('history-area');
   document.getElementById('undo-btn').classList.toggle('hidden', state.history.length === 0);
+  // 折りたたみ状態とCSVボタンの有効・無効を反映する
+  const applyFold = (btnId, area, open, label) => {
+    const btn = document.getElementById(btnId);
+    btn.textContent = (open ? '▼ ' : '▶ ') + label;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    area.classList.toggle('hidden', !open);
+  };
+  applyFold('stats-fold-btn', statsArea, statsBlockOpen, '出場・休憩回数');
+  applyFold('history-fold-btn', histArea, historyBlockOpen, '過去の組み合わせ');
+  document.getElementById('stats-csv-btn').disabled = state.history.length === 0;
+  document.getElementById('history-csv-btn').disabled = state.history.length === 0;
   if (state.history.length === 0){
     statsArea.innerHTML = '<div class="empty">確定したラウンドがまだありません。</div>';
     histArea.innerHTML = '<div class="empty">確定したラウンドがまだありません。</div>';
