@@ -198,7 +198,7 @@
         <span class="grow"></span>
         <span class="hint" id="draw-info"></span>
       </div>
-      <p class="hint" id="draw-hint">「抽選する」を押すと組み合わせを作ります。選手を2人タップすると入れ替えできます（休憩者との交換も可）。気に入ったコートは「固定する」を押しておくと、「引き直し」のときにそのコートはそのままで、他のコートと休憩者だけ再抽選されます。名前の横の「試合・休憩」は確定済みラウンドの当日中の回数です。よければ「この組み合わせで確定」を押してください。</p>
+      <p class="hint" id="draw-hint">「抽選する」を押すと組み合わせを作ります。選手を2人タップすると入れ替えできます（休憩者との交換も可）。気に入ったコートは「固定する」を押しておくと、「引き直し」のときにその組み合わせはそのままで上のコートに配置し直され、他のコートと休憩者だけ再抽選されます。名前の横の「試合・休憩」は確定済みラウンドの当日中の回数です。よければ「この組み合わせで確定」を押してください。</p>
       <label style="display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; margin-top:8px;">
         組み分けの優先順位
         <select id="draw-mode-select" onchange="onDrawModeChange()" style="flex:1; min-width:0; padding:11px; font-size:16px; border:1px solid var(--border); border-radius:10px; background:#fff;">
@@ -547,7 +547,8 @@ function drawRound(players, courtsWanted, history, rng, mode){
 // draft: {courts:[[[id,id],[id,id]],...], rest:[id,...]}
 // lockedCourts: 固定するコート番号（0始まり）の配列
 // playersById: id -> player の対応表（draft内の全選手分）
-// 戻り値: 新しい draft。固定コートは配置そのまま、未固定コート＋休憩者の間で再抽選する。
+// 戻り値: 新しい draft（lockedCourts付き）。固定コートの組み合わせはそのままで上のコートへ配置し直し、
+// 未固定コート＋休憩者の間で再抽選する。固定コート同士・未固定コート同士の並び順は元の順序を保つ。
 // 全コート固定（再抽選する対象がない）場合は null を返す。
 function redrawWithLocks(draft, lockedCourts, playersById, history, rng, mode){
   rng = rng || Math.random;
@@ -581,7 +582,14 @@ function redrawWithLocks(draft, lockedCourts, playersById, history, rng, mode){
     });
     if (after !== before) break;
   }
-  return next;
+  // 固定した組み合わせを上のコートに配置し直す（固定が先頭から順に並ぶ）
+  const lockedIdx = [...locked].sort((a, b) => a - b);
+  const order = [...lockedIdx, ...unlockedIdx];
+  return {
+    courts: order.map(i => next.courts[i]),
+    rest: next.rest,
+    lockedCourts: lockedIdx.map((_, k) => k)
+  };
 }
 </script>
 <script>
@@ -981,7 +989,7 @@ function toggleLockCourt(ci){
   save();
   renderDraw();
 }
-// 引き直し：固定コートはそのまま、未固定コート＋休憩者の間で再抽選する
+// 引き直し：固定コートの組み合わせはそのままで上のコートへ配置し直し、未固定コート＋休憩者の間で再抽選する
 function redrawDraft(){
   if (!state.draft || state.draftConfirmed){ doDraw(); return; }
   const playersById = {};
@@ -992,7 +1000,8 @@ function redrawDraft(){
     toast('全てのコートが固定されているため、引き直しできません。固定を解除してください');
     return;
   }
-  state.draft = next;
+  state.draft = { courts: next.courts, rest: next.rest };
+  state.lockedCourts = next.lockedCourts; // 上へ配置し直した後の固定コート番号
   selectedChip = null;
   save();
   renderDraw();
