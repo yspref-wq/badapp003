@@ -74,6 +74,10 @@
   .pair{border:1px solid var(--border); border-radius:12px; padding:8px; display:flex; flex-direction:column; gap:8px;}
   .pair .sum{text-align:center; font-size:13px; color:var(--muted); font-weight:600;}
   .pair.repeat{border-color:#e3b505; background:#fff8d6; box-shadow:0 0 0 2px #f5e08c;}
+  .court-card.repeat-matchup{border-color:#e3b505; background:#fff8d6; box-shadow:0 0 0 2px #f5e08c;}
+  .matchup-warn{text-align:center; font-size:13px; color:#8a6d00; font-weight:800;
+                background:#ffedb3; border:1px solid #e3b505; border-radius:8px;
+                padding:6px 8px; margin-bottom:8px;}
   .pair .repeat-warn{text-align:center; font-size:12px; color:#8a6d00; font-weight:700;}
   .pair .sum b{color:var(--ink); font-size:16px;}
   .vs{align-self:center; font-weight:800; color:var(--muted); font-size:14px;}
@@ -200,7 +204,7 @@
         <span class="grow"></span>
         <span class="hint" id="draw-info"></span>
       </div>
-      <p class="hint" id="draw-hint">「抽選する」を押すと組み合わせを作ります。選手を2人タップすると入れ替えできます（休憩者との交換も可）。確定済みラウンドで既に組んだことのあるペアになると、そのペアが黄色く警告表示されます。気に入ったコートは「固定する」を押しておくと、「引き直し」のときにその組み合わせはそのままで上のコートに配置し直され、他のコートと休憩者だけ再抽選されます。名前の横の「試合・休憩」は確定済みラウンドの当日中の回数です。よければ「この組み合わせで確定」を押してください。</p>
+      <p class="hint" id="draw-hint">「抽選する」を押すと組み合わせを作ります。選手を2人タップすると入れ替えできます（休憩者との交換も可）。確定済みラウンドで既に組んだことのあるペアになると、そのペアが黄色く警告表示されます。対戦カード（ペア対ペア）が以前と全く同じになった場合は、コート全体が黄色く警告表示されます。気に入ったコートは「固定する」を押しておくと、「引き直し」のときにその組み合わせはそのままで上のコートに配置し直され、他のコートと休憩者だけ再抽選されます。名前の横の「試合・休憩」は確定済みラウンドの当日中の回数です。よければ「この組み合わせで確定」を押してください。</p>
       <label style="display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; margin-top:8px;">
         組み分けの優先順位
         <select id="draw-mode-select" onchange="onDrawModeChange()" style="flex:1; min-width:0; padding:11px; font-size:16px; border:1px solid var(--border); border-radius:10px; background:#fff;">
@@ -421,11 +425,17 @@ function buildHistoryCSV(history, nameOf){
 }
 
 function pairKey(a, b){ return a < b ? a + '|' + b : b + '|' + a; }
+// 対戦カード（ペア対ペア）のキー。ペアの左右や選手の並び順が違っても同じカードとして扱う
+function matchupKey(pairA, pairB){
+  const a = pairKey(pairA[0], pairA[1]);
+  const b = pairKey(pairB[0], pairB[1]);
+  return a < b ? a + ' vs ' + b : b + ' vs ' + a;
+}
 
 // 履歴（確定ラウンド配列）から集計を作る
 // history: [{courts:[[[id,id],[id,id]],...], rest:[id,...]}, ...]
 function computeStats(history){
-  const play = {}, rest = {}, pairCount = {}, oppCount = {};
+  const play = {}, rest = {}, pairCount = {}, oppCount = {}, matchupCount = {};
   let lastRest = new Set();
   for (const round of history){
     for (const court of round.courts){
@@ -435,6 +445,8 @@ function computeStats(history){
       const pkB = pairKey(pairB[0], pairB[1]);
       pairCount[pkA] = (pairCount[pkA] || 0) + 1;
       pairCount[pkB] = (pairCount[pkB] || 0) + 1;
+      const mk = matchupKey(pairA, pairB);
+      matchupCount[mk] = (matchupCount[mk] || 0) + 1;
       for (const a of pairA) for (const b of pairB){
         const k = pairKey(a, b);
         oppCount[k] = (oppCount[k] || 0) + 1;
@@ -443,7 +455,7 @@ function computeStats(history){
     for (const id of round.rest) rest[id] = (rest[id] || 0) + 1;
     lastRest = new Set(round.rest);
   }
-  return { play, rest, pairCount, oppCount, lastRest };
+  return { play, rest, pairCount, oppCount, matchupCount, lastRest };
 }
 
 // 組み合わせのコスト（小さいほど良い）
@@ -1087,7 +1099,11 @@ function renderDraw(){
       '<button class="lock-btn' + (isLocked ? ' on' : '') +
       '" onclick="toggleLockCourt(' + ci + ')">' +
       (isLocked ? '🔒 固定中' : '🔓 固定する') + '</button>';
+    // 確定済みラウンドと全く同じ対戦カード（ペア対ペア）ならコート全体を黄色く警告表示する
+    const matchupN = state.draftConfirmed ? 0
+      : (stats.matchupCount[matchupKey(court[0], court[1])] || 0);
     html += '<div class="court-card' + (isLocked ? ' locked' : '') +
+      (matchupN ? ' repeat-matchup' : '') +
       '"><div class="court-head">' +
       '<span class="court-name">' + (isLocked ? '🔒 ' : '') +
       'コート' + (ci + 1) + '</span>' +
@@ -1096,6 +1112,7 @@ function renderDraw(){
         : '') +
       lockBtn +
       '</div>' +
+      (matchupN ? '<div class="matchup-warn">⚠ 以前と同じ対戦カード（' + matchupN + '回）</div>' : '') +
       '<div class="vs-row">' + pairHTML(court[0], 0) +
       '<div class="vs">VS</div>' + pairHTML(court[1], 1) + '</div></div>';
   });
